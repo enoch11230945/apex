@@ -55,7 +55,7 @@ const brickHp = new Float32Array(MAX_BRICKS);
 const brickMaxHp = new Float32Array(MAX_BRICKS);
 const brickState = new Uint32Array(MAX_BRICKS);
 const brickBurn = new Uint8Array(MAX_BRICKS);
-const brickColorIdx = new Uint8Array(MAX_BRICKS);
+const brickColor = new Array(MAX_BRICKS);
 
 // --- Spatial Hash Grid (O(1) Memory, O(N) Compute) ---
 const CELL_SIZE = 32;
@@ -300,7 +300,7 @@ function spawnSingleRow(yPos, currentLevel) {
             brickX[bIdx] = padding; brickY[bIdx] = yPos; brickW[bIdx] = GAME_WIDTH - (padding * 2); brickH[bIdx] = bH;
             const bossMultiplier = 15 + (currentLevel / 10) * 15;
             brickMaxHp[bIdx] = Math.floor(baseHp * bossMultiplier + (Math.max(1, activeBallCount) * playerStats.damage * 4.0));
-            brickHp[bIdx] = brickMaxHp[bIdx]; brickColorIdx[bIdx] = 1; // Reddish boss
+            brickHp[bIdx] = brickMaxHp[bIdx]; brickColor[bIdx] = '#ef4444'; // Reddish boss
             brickState[bIdx] = FLAG_ACTIVE | FLAG_BOSS; brickBurn[bIdx] = 0;
             activeBrickCount++;
         }
@@ -318,8 +318,12 @@ function spawnSingleRow(yPos, currentLevel) {
         brickX[bIdx] = padding + c * (bW + padding); brickY[bIdx] = yPos; brickW[bIdx] = bW; brickH[bIdx] = bH;
         brickState[bIdx] = FLAG_ACTIVE; brickBurn[bIdx] = 0;
 
-        if (Math.random() < Math.min(0.01 + (scaledLevel * 0.04), 0.85)) { brickMaxHp[bIdx] = Math.floor(baseHp * 0.35) + 3; brickState[bIdx] |= FLAG_HARDENED; }
-        else { brickMaxHp[bIdx] = baseHp; }
+        if (Math.random() < Math.min(0.01 + (scaledLevel * 0.04), 0.85)) { brickMaxHp[bIdx] = Math.floor(baseHp * 0.35) + 3; brickState[bIdx] |= FLAG_HARDENED; brickColor[bIdx] = '#475569'; }
+        else { 
+            brickMaxHp[bIdx] = baseHp; 
+            const hue = (currentLevel * 7 + c * 20) % 360;
+            brickColor[bIdx] = `hsl(${hue}, 80%, 65%)`;
+        }
         brickHp[bIdx] = brickMaxHp[bIdx]; activeBrickCount++;
     }
 }
@@ -434,7 +438,7 @@ function resolveSuperAdditiveCollision(bIdx, brIdx) {
         } else if (ballState[bIdx] & FLAG_EXPLOSIVE) {
             triggerExplosionLogic(brickX[brIdx] + brickW[brIdx] / 2, brickY[brIdx] + brickH[brIdx] / 2, ballDmgM[bIdx]);
         } else if (!isBoss) {
-            spawnExplosion(brickX[brIdx], brickY[brIdx], PALETTE[brickColorIdx[brIdx]], 4);
+            spawnExplosion(brickX[brIdx], brickY[brIdx], brickColor[brIdx], 4);
             evaluateDopamineDrop(brickX[brIdx] + brickW[brIdx] / 2, brickY[brIdx] + brickH[brIdx] / 2, false);
         }
     }
@@ -450,7 +454,7 @@ function triggerExplosionLogic(cx, cy, radiusScale = 1.0) {
             if (brickHp[i] <= 0) {
                 brickState[i] &= ~FLAG_ACTIVE; activeBrickCount--; registerCombo();
                 if (brickState[i] & FLAG_BOSS) triggerBossDeath(brickX[i], brickY[i], brickW[i], brickH[i]);
-                else { spawnExplosion(brickX[i], brickY[i], PALETTE[brickColorIdx[i]], 4); evaluateDopamineDrop(brickX[i], brickY[i], false); }
+                else { spawnExplosion(brickX[i], brickY[i], brickColor[i], 4); evaluateDopamineDrop(brickX[i], brickY[i], false); }
             }
         }
     }
@@ -625,7 +629,7 @@ function draw() {
     }
     for (let i = 0; i < MAX_BRICKS; i++) {
         if ((brickState[i] & FLAG_ACTIVE) === 0) continue;
-        ctx.fillStyle = PALETTE[brickColorIdx[i]] || '#94a3b8';
+        ctx.fillStyle = brickColor[i] || '#94a3b8';
         ctx.fillRect(brickX[i], brickY[i], brickW[i], brickH[i]);
         if (brickState[i] & FLAG_BOSS) { ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 3; ctx.strokeRect(brickX[i] + 1, brickY[i] + 1, brickW[i] - 2, brickH[i] - 2); }
         else if (brickState[i] & FLAG_HARDENED) { ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2; ctx.strokeRect(brickX[i] + 1, brickY[i] + 1, brickW[i] - 2, brickH[i] - 2); }
