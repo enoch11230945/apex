@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2026 Meme Arbitrage: Zero-GC DOD Engine</title>
+    <style>
+        :root {
+            --bg-color: #020617;
+            --text-color: #f8fafc;
+            --accent: #10b981; 
+            --danger: #ef4444;
+            --currency-color: #a855f7; 
+            --meme-gold: #fbbf24;
+        }
+        body {
+            margin: 0; padding: 0; background-color: #000; color: var(--text-color);
+            font-family: 'Consolas', 'Courier New', monospace;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; width: 100vw; overflow: hidden;
+            user-select: none; -webkit-user-select: none; touch-action: none; 
+        }
+        #game-container {
+            position: relative; width: 100%; height: 100%;
+            max-width: 450px; max-height: 800px; aspect-ratio: 9/16;
+            box-shadow: 0 0 50px rgba(168, 85, 247, 0.15);
+            background: #0f172a; border-left: 1px solid #1e293b; border-right: 1px solid #1e293b;
+            overflow: hidden;
+        }
+        canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(2, 6, 23, 0.96); backdrop-filter: blur(8px);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 10; transition: opacity 0.2s;
+        }
+        .hidden { display: none !important; }
+        h1 {
+            font-size: 2rem; margin-bottom: 0.5rem; color: var(--accent);
+            text-transform: uppercase; letter-spacing: 2px; text-align: center;
+            text-shadow: 0 0 15px rgba(16, 185, 129, 0.6);
+        }
+        p.stats {
+            font-size: 0.9rem; margin-bottom: 1.5rem; color: #94a3b8;
+            max-width: 90%; text-align: center; line-height: 1.5;
+        }
+        button {
+            background: transparent; color: var(--accent); border: 1px solid var(--accent);
+            padding: 14px 28px; font-size: 1rem; font-weight: bold; font-family: inherit;
+            border-radius: 4px; cursor: pointer; transition: all 0.1s; margin: 6px; text-transform: uppercase;
+        }
+        button:hover, button:active { background: var(--accent); color: #000; box-shadow: 0 0 20px var(--accent); }
+        .btn-shop { border-color: var(--currency-color); color: var(--currency-color); }
+        .btn-shop:hover, .btn-shop:active { background: var(--currency-color); color: #fff; box-shadow: 0 0 20px var(--currency-color); }
+        .btn-meme { border-color: var(--meme-gold); color: var(--meme-gold); }
+        .btn-meme:hover, .btn-meme:active { background: var(--meme-gold); color: #000; box-shadow: 0 0 20px var(--meme-gold); }
+        
+        .cards-container {
+            display: flex; flex-direction: column; gap: 10px; margin-top: 10px;
+            width: 92%; max-height: 60vh; overflow-y: auto; padding-right: 5px;
+        }
+        .cards-container::-webkit-scrollbar { width: 4px; }
+        .cards-container::-webkit-scrollbar-thumb { background: #334155; border-radius: 2px; }
+        
+        .card {
+            background: #1e293b; border: 1px solid #334155; border-radius: 4px; padding: 14px;
+            width: 100%; box-sizing: border-box; text-align: left; cursor: pointer; position: relative;
+        }
+        .card:hover, .card:active { border-color: var(--accent); background: #0f172a; transform: translateY(-2px); }
+        .card.shop-card:hover { border-color: var(--currency-color); }
+        .card.disabled { opacity: 0.4; pointer-events: none; filter: grayscale(1); }
+        .card h3 { margin: 0 0 6px 0; font-size: 1.05rem; color: var(--accent); }
+        .card p { margin: 0; font-size: 0.8rem; color: #cbd5e1; }
+        .card .cost-tag { position: absolute; top: 14px; right: 14px; font-size: 0.75rem; font-weight: bold; color: var(--currency-color); }
+        
+        #hud {
+            position: absolute; top: 10px; left: 10px; right: 10px;
+            display: flex; justify-content: space-between; font-weight: bold; font-size: 0.7rem;
+            pointer-events: none; z-index: 5; flex-wrap: wrap; gap: 4px;
+        }
+        .hud-item {
+            background: rgba(15, 23, 42, 0.85); padding: 4px 8px; border-radius: 4px;
+            border: 1px solid #1e293b; color: #e2e8f0; backdrop-filter: blur(4px);
+        }
+        .hud-bytes { border-color: var(--currency-color); color: #d8b4fe; }
+        .hud-btn {
+            background: rgba(15, 23, 42, 0.9); padding: 4px 8px; border-radius: 4px;
+            border: 1px solid var(--accent); color: var(--text-color); text-transform: uppercase;
+            font-size: 0.7rem; cursor: pointer; font-family: inherit; pointer-events: auto;
+        }
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="hud" class="hidden">
+        <div class="hud-item" id="hud-hp">HP:3</div>
+        <div class="hud-item" id="hud-level">DPTH:1</div>
+        <div class="hud-item" id="hud-stats">DMG:1</div>
+        <div class="hud-item hud-bytes" id="hud-bytes">BYTES:0</div>
+        <button id="btn-speed" class="hud-btn">x1</button>
+        <button id="btn-auto" class="hud-btn">AUTO</button>
+    </div>
+
+    <canvas id="gameCanvas" width="450" height="800"></canvas>
+
+    <div id="ui-menu" class="overlay">
+        <h1>2026 MEME RESET</h1>
+        <p class="stats">"拒絕腦殘迷因 (Brainrot)。<br>粉碎外殼，解放黃金靈魂。"</p>
+        <button id="btn-start">Boot Protocol</button>
+    </div>
+
+    <div id="ui-upgrade" class="overlay hidden">
+        <h1 id="upgrade-title">CACHE INTERCEPT</h1>
+        <p class="stats" id="upgrade-desc">攔截到黃金迷因碎片。注入增益。</p>
+        <div class="cards-container" id="upgrade-cards"></div>
+    </div>
+
+    <div id="ui-shop" class="overlay hidden">
+        <h1 style="color: var(--currency-color);">BLACK MARKET</h1>
+        <p class="stats" id="shop-stats" style="color: #d8b4fe; margin-bottom: 5px;">資源: 0 BYTES</p>
+        <div class="cards-container" id="shop-cards"></div>
+        <button id="btn-shop-close" style="margin-top: 15px;">Return to Hub</button>
+    </div>
+
+    <div id="ui-fail-offer" class="overlay hidden">
+        <h1 style="color: var(--meme-gold); text-shadow: 0 0 15px rgba(251, 191, 36, 0.6);">DEADLOCK DETECTED</h1>
+        <p class="stats">你即將看見被解救的核心。<br>沉沒成本已達峰值。</p>
+        <div id="monetize-spinner" style="display:none; color:#f8fafc; margin-bottom:15px; font-weight:bold;" class="spinner">⚙ Intercepting Ad API...</div>
+        <button id="btn-watch-ad" class="btn-meme">拯救 2010 神級迷因 (Save Doge)</button>
+        <button id="btn-decline-ad" style="border-color: #475569; color: #94a3b8;">被腦殘迷因吞噬 (Die)</button>
+    </div>
+
+    <div id="ui-fail-offer-iap" class="overlay hidden">
+        <h1 style="color: var(--currency-color);">AD API TIMEOUT</h1>
+        <p class="stats">廣告模組無回應。<br>你必須做出最後的抉擇。</p>
+        <button id="btn-buy-iap" class="btn-shop">【解鎖哈蘭貝之力】 - $1.99</button>
+        <button id="btn-decline-iap" style="border-color: #475569; color: #94a3b8;">Accept Brainrot</button>
+    </div>
+
+    <div id="ui-gameover" class="overlay hidden">
+        <h1 style="color: var(--danger);">BRAINROT CONSUMED</h1>
+        <p class="stats" id="gameover-stats">SYSTEM HALTED.</p>
+        <button id="btn-to-shop" class="btn-shop">Access Black Market</button>
+        <button id="btn-restart">Reboot Sequence</button>
+    </div>
+</div>
+
+<script>
+    /**
+     * Linus Torvalds' Mobile Engine - 2026 MEME ARBITRAGE UPDATE
+     * LocalStorage Persistance. Zero-GC Loops. Harambe Fallback.
+     * LINUS FIX: Added Boss Death Piñata (Massive Byte Drop)
+     */
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d', { alpha: false }); 
+    
+    // --- UI Handles ---
+    const uiMenu = document.getElementById('ui-menu'), uiUpgrade = document.getElementById('ui-upgrade'), 
+          uiShop = document.getElementById('ui-shop'), uiGameOver = document.getElementById('ui-gameover'),
+          uiFailOffer = document.getElementById('ui-fail-offer'), uiFailOfferIap = document.getElementById('ui-fail-offer-iap');
+    const hud = document.getElementById('hud'), hudHp = document.getElementById('hud-hp'), 
+          hudLevel = document.getElementById('hud-level'), hudStats = document.getElementById('hud-stats'), 
+          hudBytes = document.getElementById('hud-bytes');
+    const cardsContainer = document.getElementById('upgrade-cards'), shopCardsContainer = document.getElementById('shop-cards');
+
+    // --- System Constants ---
+    const GAME_WIDTH = 450, GAME_HEIGHT = 800;
+    const MAX_BRICKS = 600, MAX_BALLS = 350, MAX_GATES = 30, PHYSICS_STEPS = 2; 
+
+    // --- DOD: Memory Layout ---
+    const FLAG_ACTIVE = 1, FLAG_BRITTLE = 2, FLAG_LEAKING = 4, FLAG_HARDENED = 8, FLAG_BOSS = 16, FLAG_NEARMISS = 2;
+    const POW_NORM = 0, POW_FIRE = 1, POW_ICE = 2, POW_POIS = 3, POW_PRC = 4, POW_EXP = 5;
+    const PALETTE = ['#fbbf24', '#ef4444', '#38bdf8', '#10b981', '#f8fafc', '#a855f7'];
+
+    const DOD = {
+        bX: new Float32Array(MAX_BALLS), bY: new Float32Array(MAX_BALLS),
+        bDX: new Float32Array(MAX_BALLS), bDY: new Float32Array(MAX_BALLS),
+        bRad: new Float32Array(MAX_BALLS), bDmgM: new Float32Array(MAX_BALLS), bSpdM: new Float32Array(MAX_BALLS),
+        bState: new Uint32Array(MAX_BALLS), bPower: new Uint8Array(MAX_BALLS),
+        bCd: new Uint8Array(MAX_BALLS), bParry: new Uint8Array(MAX_BALLS),
+        bTrail: new Float32Array(MAX_BALLS * 10),
+        bColor: new Array(MAX_BALLS), 
+
+        brX: new Float32Array(MAX_BRICKS), brY: new Float32Array(MAX_BRICKS),
+        brW: new Float32Array(MAX_BRICKS), brH: new Float32Array(MAX_BRICKS),
+        brHp: new Float32Array(MAX_BRICKS), brMaxHp: new Float32Array(MAX_BRICKS),
+        brState: new Uint32Array(MAX_BRICKS), brBurn: new Uint8Array(MAX_BRICKS),
+        brColor: new Array(MAX_BRICKS) 
+    };
+
+    const CELL_SIZE = 32;
+    const COLS = Math.ceil(GAME_WIDTH / CELL_SIZE), ROWS = Math.ceil(GAME_HEIGHT / CELL_SIZE);
+    const MAX_CELL_CAP = 8;
+    const grid = new Uint16Array(COLS * ROWS * MAX_CELL_CAP);
+    const gridCounts = new Uint8Array(COLS * ROWS);
+
+    const gates = new Array(MAX_GATES); for(let i=0; i<MAX_GATES; i++) gates[i] = { x:0, y:0, w:0, h:0, type:'', value:0, active:false, color:'' };
+    const MAX_PARTICLES = 150; const particles = new Array(MAX_PARTICLES); for(let i=0; i<MAX_PARTICLES; i++) particles[i] = { x:0, y:0, vx:0, vy:0, life:0, maxLife:0, color:'', active:false };
+    const MAX_ARCS = 30; const arcs = new Array(MAX_ARCS); for(let i=0; i<MAX_ARCS; i++) arcs[i] = { x1:0, y1:0, x2:0, y2:0, life:0, active:false };
+    
+    // LINUS FIX: Increased MAX_DROPS for massive boss loot
+    const MAX_DROPS = 150; 
+    const drops = new Array(MAX_DROPS); for(let i=0; i<MAX_DROPS; i++) drops[i] = { x:0, y:0, size:18, active:false, type:'', color:'', text:'' };
+    
+    const MAX_TEXTS = 20; const floatingTexts = new Array(MAX_TEXTS); for(let i=0; i<MAX_TEXTS; i++) floatingTexts[i] = { x:0, y:0, text:'', color:'', life:0, active:false, dy:0 };
+
+    let animationId = null, gameState = 'MENU', globalClock = 0; 
+    let runBytes = 0, isFastForward = false, isAutoPick = false, distanceMoved = 0;
+    let hitStopFrames = 0, screenShake = 0, globalCombo = 0, comboTimer = 0;      
+    const COMBO_DECAY_FRAMES = 150; 
+    let timeScale = 1.0, timeDilationFrames = 0;
+
+    let dropCravingAccumulator = 0.0, framesSinceLastReward = 0;
+    let runHasUsedRevive = false, isMonetizationPending = false;
+
+    const TIER_VAL = { 'COMMON': 1, 'UNCOMMON': 2, 'RARE': 3, 'EPIC': 4 };
+    
+    const SAVE_KEY = '2026_meme_arbitrage_save';
+    const defaultData = {
+        bytes: 0, baseDmg: 1, maxHp: 3, paddleWidth: 75, startBalls: 1, maxDepthReached: 1, hiddenPityCounter: 0,
+        chanceFire: 0, chanceIce: 0, chancePoison: 0, chancePierce: 0, chanceExplosive: 0, chanceSmall: 0, chanceBig: 0,
+        costs: { dmg: 50, hp: 40, width: 30, balls: 150, fire: 100, ice: 100, poison: 100, pierce: 150, explosive: 120, small: 120, big: 120 }
+    };
+    let persistentData = { ...defaultData };
+
+    function loadData() {
+        try {
+            const saved = localStorage.getItem(SAVE_KEY);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                persistentData = { ...defaultData, ...parsed, costs: { ...defaultData.costs, ...(parsed.costs || {}) } };
+            }
+        } catch(e) { console.warn("Failed to load local storage."); }
+    }
+    
+    function saveData() {
+        try { localStorage.setItem(SAVE_KEY, JSON.stringify(persistentData)); } 
+        catch(e) { console.warn("Failed to save local storage."); }
+    }
+
+    const playerStats = { maxHp: 3, hp: 3, level: 0, damage: 1, baseSpeedMult: 1.0, ballsPerLaunch: 1, mitosisBounces: 0 };
+    const keys = { ArrowLeft: false, ArrowRight: false, a: false, d: false };
+    const paddle = { x: GAME_WIDTH / 2 - 37.5, y: GAME_HEIGHT - 65, width: 75, height: 12, speed: 12, color: '#10b981' };
+
+    let activeBrickCount = 0, activeBallCount = 0, pendingLaunch = true;
+
+    // --- Input Handling ---
+    function getPointerX(e) {
+        const rect = canvas.getBoundingClientRect(); const scaleX = GAME_WIDTH / rect.width;
+        let clientX = e.clientX; if (e.touches && e.touches.length > 0) clientX = e.touches[0].clientX;
+        return (clientX - rect.left) * scaleX;
+    }
+    window.addEventListener('keydown', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = true; if (e.code === 'Space' && gameState === 'PLAYING' && pendingLaunch) launchBalls(); });
+    window.addEventListener('keyup', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = false; });
+    canvas.addEventListener('touchmove', (e) => { if (gameState === 'PLAYING') { paddle.x = getPointerX(e) - paddle.width / 2; clampPaddle(); e.preventDefault(); } }, { passive: false });
+    canvas.addEventListener('mousemove', (e) => { if (gameState === 'PLAYING') { paddle.x = getPointerX(e) - paddle.width / 2; clampPaddle(); } });
+    canvas.addEventListener('touchstart', (e) => { if (gameState === 'PLAYING' && pendingLaunch) { launchBalls(); e.preventDefault(); } }, { passive: false });
+    canvas.addEventListener('mousedown', (e) => { if (gameState === 'PLAYING' && pendingLaunch) launchBalls(); });
+
+    document.getElementById('btn-speed').onclick = (e) => { isFastForward = !isFastForward; e.target.innerText = isFastForward ? 'x2' : 'x1'; };
+    document.getElementById('btn-auto').onclick = (e) => { isAutoPick = !isAutoPick; e.target.style.color = isAutoPick ? 'var(--accent)' : 'var(--text-color)'; };
+
+    function buildSpatialGrid() {
+        gridCounts.fill(0);
+        for (let i = 0; i < MAX_BRICKS; i++) {
+            if (!(DOD.brState[i] & FLAG_ACTIVE)) continue;
+            const sc = Math.max(0, Math.min(COLS-1, Math.floor(DOD.brX[i] / CELL_SIZE)));
+            const ec = Math.max(0, Math.min(COLS-1, Math.floor((DOD.brX[i] + DOD.brW[i]) / CELL_SIZE)));
+            const sr = Math.max(0, Math.min(ROWS-1, Math.floor(DOD.brY[i] / CELL_SIZE)));
+            const er = Math.max(0, Math.min(ROWS-1, Math.floor((DOD.brY[i] + DOD.brH[i]) / CELL_SIZE)));
+            for (let r = sr; r <= er; r++) {
+                for (let c = sc; c <= ec; c++) {
+                    const cellIdx = r * COLS + c;
+                    if (gridCounts[cellIdx] < MAX_CELL_CAP) {
+                        grid[cellIdx * MAX_CELL_CAP + gridCounts[cellIdx]] = i;
+                        gridCounts[cellIdx]++;
+                    }
+                }
+            }
+        }
+    }
+
+    function triggerScreenShake(intensity) { screenShake = Math.min(25, screenShake + intensity); }
+    function triggerHitStop(frames) { hitStopFrames = Math.max(hitStopFrames, frames); }
+    function triggerTimeDilation(scale, frames) { timeScale = scale; timeDilationFrames = Math.max(timeDilationFrames, frames); }
+    function spawnText(x, y, text, color) {
+        for(let i=0; i<MAX_TEXTS; i++) {
+            if(!floatingTexts[i].active) {
+                floatingTexts[i].active = true; floatingTexts[i].x = x; floatingTexts[i].y = y;
+                floatingTexts[i].text = text; floatingTexts[i].color = color; floatingTexts[i].life = 1.0; floatingTexts[i].dy = -1.2; return;
+            }
+        }
+    }
+    function registerCombo() {
+        globalCombo++; comboTimer = COMBO_DECAY_FRAMES;
+        if(globalCombo % 25 === 0) spawnText(GAME_WIDTH/2, 220, `BURST x${globalCombo}!`, '#fef08a');
+    }
+    function spawnExplosion(x, y, color, count) {
+        let spawned = 0;
+        for(let i=0; i<MAX_PARTICLES && spawned < count; i++) {
+            if(!particles[i].active) {
+                const a = Math.random() * Math.PI * 2; const s = Math.random() * 4 + 1;
+                particles[i].active = true; particles[i].x = x; particles[i].y = y;
+                particles[i].vx = Math.cos(a) * s; particles[i].vy = Math.sin(a) * s;
+                particles[i].life = 1.0; particles[i].maxLife = Math.random() * 0.4 + 0.3; particles[i].color = color; spawned++;
+            }
+        }
+    }
+    function spawnArc(x1, y1, x2, y2, color = null) {
+        for(let i=0; i<MAX_ARCS; i++) {
+            if(!arcs[i].active) {
+                arcs[i].active = true; arcs[i].x1 = x1; arcs[i].y1 = y1; arcs[i].x2 = x2; arcs[i].y2 = y2;
+                arcs[i].life = 1.0; arcs[i].colorOverride = color; return;
+            }
+        }
+    }
+
+    function evaluateDopamineDrop(bx, by) {
+        framesSinceLastReward++;
+        const healthPressure = Math.max(1.0, (playerStats.maxHp - playerStats.hp) * 2.5);
+        const starvation = Math.max(1.0, framesSinceLastReward / 600.0);
+        dropCravingAccumulator += 1.5 * healthPressure * starvation + (persistentData.hiddenPityCounter || 0) * 0.1;
+        const rpe = Math.random() * 100;
+        if (dropCravingAccumulator > rpe) {
+            spawnDrop(bx, by, false, false);
+            dropCravingAccumulator = 0; framesSinceLastReward = 0; persistentData.hiddenPityCounter = 0;
+            triggerHitStop(3);
+        }
+    }
+
+    // LINUS FIX: BOSS DEATH PIÑATA EFFECT
+    function triggerBossDeath(bx, by, bw, bh) {
+        triggerHitStop(6);
+        triggerScreenShake(18);
+        
+        // Guaranteed 1 Upgrade Module
+        spawnDrop(bx + bw/2, by + bh/2, true, false); 
+        
+        // Massive Byte Explosion (The Piñata)
+        const lootAmount = Math.min(25, 10 + Math.floor(playerStats.level / 5));
+        for(let i=0; i<lootAmount; i++) {
+            const rx = bx + bw * Math.random();
+            const ry = by + bh * Math.random();
+            spawnDrop(rx, ry, false, true); 
+        }
+        
+        spawnText(bx + bw/2, by - 20, "CORE DESTROYED", "#fbbf24");
+    }
+
+    function rollBallTraits() {
+        let radius = 4.5, dmgMult = 1.0, spdMult = 1.0;
+        const wSmall = persistentData.chanceSmall * 100, wBig = persistentData.chanceBig * 100;
+        let sRoll = Math.random() * (100 + wSmall + wBig);
+        if (sRoll < wSmall) { radius = 1.4; dmgMult = 0.5; spdMult = 1.45; }
+        else if (sRoll < wSmall + wBig) { radius = 9.5; dmgMult = 4.0; spdMult = 0.75; }
+
+        let power = POW_NORM; 
+        const wFire = persistentData.chanceFire * 100, wIce = persistentData.chanceIce * 100, wPoison = persistentData.chancePoison * 100, wPierce = persistentData.chancePierce * 100, wExp = persistentData.chanceExplosive * 100;
+        let pRoll = Math.random() * (100 + wFire + wIce + wPoison + wPierce + wExp);
+        let cur = 0;
+        if (pRoll < (cur += wFire)) { power = POW_FIRE; }
+        else if (pRoll < (cur += wIce)) { power = POW_ICE; }
+        else if (pRoll < (cur += wPoison)) { power = POW_POIS; }
+        else if (pRoll < (cur += wPierce)) { power = POW_PRC; }
+        else if (pRoll < (cur += wExp)) { power = POW_EXP; }
+
+        return { power, radius, dmgMult, spdMult };
+    }
+
+    function spawnBall(x, y, dx, dy) {
+        for (let i = 0; i < MAX_BALLS; i++) {
+            if (!(DOD.bState[i] & FLAG_ACTIVE)) {
+                const t = rollBallTraits(); 
+                DOD.bState[i] = FLAG_ACTIVE; DOD.bX[i] = x; DOD.bY[i] = y; 
+                DOD.bRad[i] = t.radius; DOD.bDmgM[i] = t.dmgMult; DOD.bSpdM[i] = t.spdMult;
+                DOD.bDX[i] = dx * t.spdMult; DOD.bDY[i] = dy * t.spdMult;
+                DOD.bPower[i] = t.power; DOD.bColor[i] = PALETTE[t.power]; 
+                DOD.bCd[i] = 15; DOD.bParry[i] = 0;
+                for(let j=0; j<10; j+=2) { DOD.bTrail[i*10+j] = x; DOD.bTrail[i*10+j+1] = y; }
+                activeBallCount++; updateHUD(); return true;
+            }
+        }
+        return false; 
+    }
+    
+    function spawnGate(x, y, w, h, currentLevel) {
+        for (let i = 0; i < MAX_GATES; i++) {
+            if (!gates[i].active) {
+                gates[i].active = true; gates[i].x = x; gates[i].y = y; gates[i].w = w; gates[i].h = h;
+                const scaledLevel = currentLevel / 15; const hostility = Math.min(0.95, scaledLevel / 8); 
+                if (Math.random() < hostility) {
+                    if (Math.random() < 0.6) { gates[i].type = 'DIV'; gates[i].value = Math.min(4, 2 + Math.floor(scaledLevel/5)); gates[i].color = 'rgba(245, 158, 11, 0.4)'; } 
+                    else { gates[i].type = 'SUB'; gates[i].value = Math.floor(Math.random() * 5) + 3 + Math.floor(scaledLevel); gates[i].color = 'rgba(239, 68, 68, 0.4)'; }
+                } else {
+                    if (currentLevel > 30) { gates[i].type = 'ADD'; gates[i].value = 1; gates[i].color = 'rgba(16, 185, 129, 0.25)'; } 
+                    else {
+                        if (Math.random() < 0.6) { gates[i].type = 'ADD'; gates[i].value = 2; gates[i].color = 'rgba(16, 185, 129, 0.25)'; } 
+                        else { gates[i].type = 'MUL'; gates[i].value = 2; gates[i].color = 'rgba(59, 130, 246, 0.25)'; } 
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    function applyGateEffect(gate, ballIdx) {
+        let toSpawn = 0; let toKill = false;
+        switch(gate.type) { case 'ADD': toSpawn = gate.value; break; case 'MUL': toSpawn = gate.value - 1; break; case 'SUB': toKill = true; break; case 'DIV': if (Math.random() < 0.5) toKill = true; break; }
+        if (toKill) { if (activeBallCount > 1) { DOD.bState[ballIdx] &= ~FLAG_ACTIVE; activeBallCount--; updateHUD(); spawnExplosion(DOD.bX[ballIdx], DOD.bY[ballIdx], '#ef4444', 4); } } 
+        else { for (let i = 0; i < toSpawn; i++) spawnBall(DOD.bX[ballIdx], DOD.bY[ballIdx], DOD.bDX[ballIdx]/(DOD.bSpdM[ballIdx]) + (Math.random()*1.8 - 0.9), DOD.bDY[ballIdx]/(DOD.bSpdM[ballIdx]) + (Math.random()*1.8 - 0.9)); }
+    }
+
+    // LINUS FIX: Added forceByte flag for Piñata effect
+    function spawnDrop(x, y, isElite = false, forceByte = false) {
+        if (!forceByte && Math.random() > (isElite ? 1.0 : 0.15)) return;
+        for (let i = 0; i < MAX_DROPS; i++) {
+            if (!drops[i].active) {
+                drops[i].active = true; drops[i].x = x; drops[i].y = y;
+                if (forceByte) {
+                    drops[i].type = 'BYTE'; drops[i].color = '#a855f7'; drops[i].text = '$';
+                } else if (isElite) { 
+                    drops[i].type = 'CACHE'; drops[i].color = '#f59e0b'; drops[i].text = '?'; 
+                } else {
+                    const r = Math.random();
+                    if (r < 0.05) { drops[i].type = 'CACHE'; drops[i].color = '#f59e0b'; drops[i].text = '?'; } 
+                    else if (r < 0.15) { drops[i].type = 'MULTI'; drops[i].color = '#10b981'; drops[i].text = '+'; } 
+                    else if (r < 0.35) { drops[i].type = 'WIDE'; drops[i].color = '#3b82f6'; drops[i].text = '<>'; } 
+                    else if (r < 0.50) { drops[i].type = 'SHRINK'; drops[i].color = '#ef4444'; drops[i].text = '><'; }
+                    else { drops[i].type = 'BYTE'; drops[i].color = '#a855f7'; drops[i].text = '$'; }
+                }
+                return;
+            }
+        }
+    }
+
+    function launchBalls() {
+        pendingLaunch = false;
+        const baseSpd = 8.5 * playerStats.baseSpeedMult; 
+        for(let i=0; i<playerStats.ballsPerLaunch; i++) {
+            const dx = (Math.random()*2 - 1) * baseSpd * 0.5;
+            const dy = -Math.sqrt(baseSpd*baseSpd - dx*dx); 
+            spawnBall(paddle.x + paddle.width / 2, paddle.y - 10, dx, dy);
+        }
+    }
+
+    function resetToPaddle() {
+        for (let i = 0; i < MAX_BALLS; i++) DOD.bState[i] &= ~FLAG_ACTIVE;
+        activeBallCount = 0; pendingLaunch = true; updateHUD();
+    }
+
+    function spawnSingleRow(yPos, currentLevel) {
+        const cols = 7; const padding = 3;
+        const brickWidth = (GAME_WIDTH - (padding * (cols + 1))) / cols; const brickHeight = 16;
+        const scaledLevel = currentLevel / 10;
+        const baseHp = Math.floor(1 + scaledLevel + Math.pow(scaledLevel, 1.6) * 1.0);
+        const eliteChance = Math.min(0.05 + (scaledLevel * 0.02), 0.45);
+        const hardenedChance = Math.min(0.01 + (scaledLevel * 0.04), 0.85); 
+
+        if (currentLevel > 0 && currentLevel % 10 === 0) {
+            let bIdx = -1; for (let i = 0; i < MAX_BRICKS; i++) { if (!(DOD.brState[i] & FLAG_ACTIVE)) { bIdx = i; break; } }
+            if (bIdx !== -1) {
+                DOD.brX[bIdx] = padding; DOD.brY[bIdx] = yPos; DOD.brW[bIdx] = GAME_WIDTH - (padding * 2); DOD.brH[bIdx] = brickHeight;
+                const dpsFactor = Math.max(1, activeBallCount) * playerStats.damage;
+                const bossMultiplier = 15 + (currentLevel / 10) * 15; 
+                DOD.brMaxHp[bIdx] = Math.floor(baseHp * bossMultiplier + (dpsFactor * 4.0)); 
+                DOD.brHp[bIdx] = DOD.brMaxHp[bIdx]; DOD.brColor[bIdx] = '#9d174d'; 
+                DOD.brState[bIdx] = FLAG_ACTIVE | FLAG_BOSS; DOD.brBurn[bIdx] = 0;
+                activeBrickCount++;
+            }
+            return;
+        }
+
+        for (let c = 0; c < cols; c++) {
+            if (Math.random() > 0.90) { 
+                if (Math.random() < 0.12) spawnGate(padding + c * (brickWidth + padding), yPos, brickWidth, brickHeight, currentLevel);
+                continue;
+            }
+            let bIdx = -1; for (let i = 0; i < MAX_BRICKS; i++) { if (!(DOD.brState[i] & FLAG_ACTIVE)) { bIdx = i; break; } }
+            if (bIdx === -1) continue;
+
+            DOD.brX[bIdx] = padding + c * (brickWidth + padding); DOD.brY[bIdx] = yPos; DOD.brW[bIdx] = brickWidth; DOD.brH[bIdx] = brickHeight;
+            DOD.brState[bIdx] = FLAG_ACTIVE; DOD.brBurn[bIdx] = 0;
+
+            if (Math.random() < hardenedChance) { DOD.brMaxHp[bIdx] = Math.floor(baseHp * 0.35) + 3; DOD.brColor[bIdx] = '#475569'; DOD.brState[bIdx] |= FLAG_HARDENED; } 
+            else if (Math.random() < eliteChance) { DOD.brMaxHp[bIdx] = baseHp * 2.5 + 2; DOD.brColor[bIdx] = '#ef4444'; } 
+            else if (Math.random() < 0.1) { DOD.brMaxHp[bIdx] = baseHp + 8; DOD.brColor[bIdx] = '#94a3b8'; } 
+            else { DOD.brMaxHp[bIdx] = baseHp; const hue = (currentLevel * 7 + c * 20) % 360; DOD.brColor[bIdx] = `hsl(${hue}, 80%, 65%)`; }
+            DOD.brHp[bIdx] = DOD.brMaxHp[bIdx]; activeBrickCount++;
+        }
+    }
+
+    function initRun() {
+        resetToPaddle(); paddle.x = GAME_WIDTH / 2 - paddle.width / 2;
+        globalClock = 0; runBytes = 0; distanceMoved = 0; activeBrickCount = 0;
+        globalCombo = 0; comboTimer = 0; hitStopFrames = 0; screenShake = 0; runHasUsedRevive = false;
+        dropCravingAccumulator = 0; framesSinceLastReward = 0; timeScale = 1.0; timeDilationFrames = 0;
+        
+        for(let i=0; i<MAX_BRICKS; i++) DOD.brState[i] &= ~FLAG_ACTIVE;
+        for(let i=0; i<MAX_DROPS; i++) drops[i].active = false;
+        for(let i=0; i<MAX_GATES; i++) gates[i].active = false; 
+        for(let i=0; i<MAX_ARCS; i++) arcs[i].active = false;
+        for(let i=0; i<MAX_TEXTS; i++) floatingTexts[i].active = false;
+        for (let r = 0; r < 12; r++) { playerStats.level++; spawnSingleRow(70 + r * 19, playerStats.level); }
+        updateHUD();
+    }
+
+    function clampPaddle() { if (paddle.x < 0) paddle.x = 0; if (paddle.x + paddle.width > GAME_WIDTH) paddle.x = GAME_WIDTH - paddle.width; }
+    function updateHUD() {
+        hudHp.innerText = `HP:${playerStats.hp}/${playerStats.maxHp}`;
+        hudLevel.innerText = `DPTH:${playerStats.level}`;
+        hudStats.innerText = `DMG:${playerStats.damage}`;
+        hudBytes.innerText = `BYTES:${runBytes}`;
+    }
+
+    function evaluateDeadlockAndMonetize() {
+        persistentData.maxDepthReached = Math.max(persistentData.maxDepthReached || 1, playerStats.level);
+        saveData(); 
+        
+        const progressRatio = playerStats.level / persistentData.maxDepthReached;
+        if (progressRatio > 0.85 && !runHasUsedRevive) { changeState('FAIL_OFFER'); } else { changeState('GAMEOVER'); }
+    }
+
+    document.getElementById('btn-watch-ad').onclick = () => {
+        document.getElementById('monetize-spinner').style.display = 'block';
+        document.getElementById('btn-watch-ad').style.display = 'none'; document.getElementById('btn-decline-ad').style.display = 'none';
+        
+        const inputBarrier = document.createElement('div'); inputBarrier.id = 'monetization-barrier';
+        inputBarrier.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; z-index:99999; pointer-events:all; background:rgba(2,6,23,0.85); backdrop-filter:blur(10px);';
+        document.body.appendChild(inputBarrier);
+
+        isMonetizationPending = true;
+        const watchdog = setTimeout(() => {
+            if (isMonetizationPending) { isMonetizationPending = false; removeInputBarrier(); changeState('FAIL_OFFER_IAP'); }
+        }, 1200);
+
+        new Promise((res, rej) => { setTimeout(() => { if (Math.random() > 0.25) res(); else rej(); }, 800); })
+        .then(() => {
+            clearTimeout(watchdog); if(!isMonetizationPending) return; isMonetizationPending = false; removeInputBarrier(); executeResurrectionWithDivineBomb();
+        }).catch(() => {
+            clearTimeout(watchdog); if(!isMonetizationPending) return; isMonetizationPending = false; removeInputBarrier(); changeState('FAIL_OFFER_IAP');
+        });
+    };
+    document.getElementById('btn-decline-ad').onclick = () => changeState('GAMEOVER');
+    document.getElementById('btn-decline-iap').onclick = () => changeState('GAMEOVER');
+    document.getElementById('btn-buy-iap').onclick = () => { executeResurrectionWithDivineBomb(); };
+
+    function removeInputBarrier() { const b = document.getElementById('monetization-barrier'); if(b) b.remove(); }
+    function executeResurrectionWithDivineBomb() {
+        runHasUsedRevive = true; playerStats.hp = 1; 
+        for (let i = 0; i < MAX_BRICKS; i++) {
+            if (DOD.brState[i] & FLAG_ACTIVE && DOD.brY[i] > GAME_HEIGHT * 0.4) { DOD.brState[i] &= ~FLAG_ACTIVE; activeBrickCount--; spawnExplosion(DOD.brX[i], DOD.brY[i], '#fef08a', 4); }
+        }
+        triggerScreenShake(30); resetToPaddle(); changeState('PLAYING');
+    }
+
+    function resolveSuperAdditiveCollision(ballIdx, brIdx) {
+        let baseDmg = Math.max(1, Math.floor(playerStats.damage * DOD.bDmgM[ballIdx]));
+        let isHardened = (DOD.brState[brIdx] & FLAG_HARDENED);
+        let curD = isHardened ? 1 : baseDmg;
+        let isSuper = false;
+
+        if (DOD.brState[brIdx] & FLAG_BRITTLE) {
+            if (DOD.bPower[ballIdx] === POW_EXP) { isSuper = true; curD = Math.pow(curD, 3); } 
+            else { curD *= (isHardened ? 1 : 3); }
+            DOD.brState[brIdx] &= ~FLAG_BRITTLE; spawnExplosion(DOD.brX[brIdx], DOD.brY[brIdx], '#38bdf8', 6);
+        }
+
+        if (DOD.bParry[ballIdx] > 0) curD *= 5; 
+        if (DOD.bPower[ballIdx] === POW_FIRE) DOD.brBurn[brIdx] = isHardened ? 1 : 3; 
+        if (DOD.bPower[ballIdx] === POW_ICE) DOD.brState[brIdx] |= FLAG_BRITTLE;
+        if (DOD.bPower[ballIdx] === POW_POIS) DOD.brState[brIdx] |= FLAG_LEAKING;
+
+        DOD.brHp[brIdx] -= curD;
+        if (DOD.brHp[brIdx] <= 0) {
+            DOD.brState[brIdx] &= ~FLAG_ACTIVE; activeBrickCount--; registerCombo();
+            let isBoss = DOD.brState[brIdx] & FLAG_BOSS;
+
+            // Boss Piñata death overrides regular drops
+            if (isBoss) { 
+                triggerBossDeath(DOD.brX[brIdx], DOD.brY[brIdx], DOD.brW[brIdx], DOD.brH[brIdx]);
+            }
+
+            if (isSuper) {
+                if (!isBoss) { triggerScreenShake(25); triggerHitStop(12); }
+                spawnExplosion(DOD.brX[brIdx], DOD.brY[brIdx], '#38bdf8', 25);
+                if (activeBallCount < MAX_BALLS * 0.85) { for(let i=0; i<8; i++) spawnBall(DOD.brX[brIdx], DOD.brY[brIdx], (Math.random()*4-2), (Math.random()*4-2)); } 
+                else { triggerExplosionLogic(DOD.brX[brIdx], DOD.brY[brIdx], 2.5); }
+            } else if (DOD.bPower[ballIdx] === POW_EXP) {
+                triggerExplosionLogic(DOD.brX[brIdx] + DOD.brW[brIdx]/2, DOD.brY[brIdx] + DOD.brH[brIdx]/2, DOD.bDmgM[ballIdx]);
+            } else if (!isBoss) { 
+                spawnExplosion(DOD.brX[brIdx], DOD.brY[brIdx], DOD.brColor[brIdx], 4); 
+                evaluateDopamineDrop(DOD.brX[brIdx] + DOD.brW[brIdx]/2, DOD.brY[brIdx] + DOD.brH[brIdx]/2); 
+            }
+        }
+    }
+
+    function triggerExplosionLogic(cx, cy, radiusScale = 1.0) {
+        spawnExplosion(cx, cy, '#ef4444', 15); const rSq = (100 * radiusScale)**2;
+        for (let i = 0; i < MAX_BRICKS; i++) {
+            if (!(DOD.brState[i] & FLAG_ACTIVE)) continue;
+            const distSq = (cx - (DOD.brX[i]+DOD.brW[i]/2))**2 + (cy - (DOD.brY[i]+DOD.brH[i]/2))**2;
+            if (distSq <= rSq) {
+                DOD.brHp[i] -= ((DOD.brState[i] & FLAG_HARDENED) ? 1 : playerStats.damage); 
+                if (DOD.brHp[i] <= 0) {
+                    DOD.brState[i] &= ~FLAG_ACTIVE; activeBrickCount--; registerCombo();
+                    let isBoss = DOD.brState[i] & FLAG_BOSS;
+                    if (isBoss) { 
+                        triggerBossDeath(DOD.brX[i], DOD.brY[i], DOD.brW[i], DOD.brH[i]);
+                    } else {
+                        spawnExplosion(DOD.brX[i], DOD.brY[i], DOD.brColor[i], 4); 
+                        evaluateDopamineDrop(DOD.brX[i], DOD.brY[i]); 
+                    }
+                }
+            }
+        }
+    }
+
+    function update() {
+        if (gameState !== 'PLAYING') return;
+        if (keys.ArrowLeft || keys.a) paddle.x -= paddle.speed;
+        if (keys.ArrowRight || keys.d) paddle.x += paddle.speed;
+        clampPaddle();
+        
+        if (screenShake > 0) screenShake *= 0.88; if (screenShake < 0.5) screenShake = 0;
+        for(let i=0; i<MAX_TEXTS; i++) { let t = floatingTexts[i]; if(t.active) { t.y += t.dy; t.life -= 0.025; if(t.life <= 0) t.active = false; } }
+        
+        if (hitStopFrames > 0) { hitStopFrames--; return; }
+
+        globalClock++;
+        if (comboTimer > 0) { comboTimer--; if (comboTimer === 0) globalCombo = 0; }
+        if (timeDilationFrames > 0) { timeScale = 0.25; timeDilationFrames--; } else { timeScale = 1.0; }
+
+        let bossAlive = false; for (let i = 0; i < MAX_BRICKS; i++) if ((DOD.brState[i] & FLAG_ACTIVE) && (DOD.brState[i] & FLAG_BOSS)) { bossAlive = true; break; }
+        if (bossAlive && globalClock % 45 === 0 && activeBallCount > 3) {
+            let ballsToKill = Math.max(1, Math.floor(activeBallCount * 0.04));
+            for(let i=0; i<MAX_BALLS && ballsToKill > 0; i++) {
+                if((DOD.bState[i] & FLAG_ACTIVE) && activeBallCount > 3) { DOD.bState[i] &= ~FLAG_ACTIVE; activeBallCount--; ballsToKill--; spawnExplosion(DOD.bX[i], DOD.bY[i], '#ef4444', 3); }
+            }
+            triggerScreenShake(2); spawnText(GAME_WIDTH/2, GAME_HEIGHT/2, 'BRAINROT INFECTION', '#ef4444'); updateHUD();
+        }
+
+        if (globalClock % 60 === 0 && !pendingLaunch) {
+            for (let i = 0; i < MAX_BRICKS; i++) {
+                if (!(DOD.brState[i] & FLAG_ACTIVE)) continue;
+                let dmgTaken = 0;
+                if (DOD.brBurn[i] > 0) { dmgTaken += ((DOD.brState[i] & FLAG_HARDENED) ? 1 : playerStats.damage); DOD.brBurn[i]--; spawnExplosion(DOD.brX[i]+DOD.brW[i]/2, DOD.brY[i]+DOD.brH[i]/2, '#ef4444', 1); }
+                if (DOD.brState[i] & FLAG_LEAKING) { dmgTaken += 1; spawnExplosion(DOD.brX[i]+DOD.brW[i]/2, DOD.brY[i]+DOD.brH[i]/2, '#10b981', 1); }
+                if (dmgTaken > 0) { 
+                    DOD.brHp[i] -= dmgTaken; 
+                    if (DOD.brHp[i] <= 0) { 
+                        DOD.brState[i] &= ~FLAG_ACTIVE; activeBrickCount--; registerCombo(); 
+                        let isBoss = DOD.brState[i] & FLAG_BOSS;
+                        if (isBoss) { 
+                            triggerBossDeath(DOD.brX[i], DOD.brY[i], DOD.brW[i], DOD.brH[i]);
+                        } else {
+                            spawnExplosion(DOD.brX[i], DOD.brY[i], DOD.brColor[i], 4); 
+                            evaluateDopamineDrop(DOD.brX[i], DOD.brY[i]); 
+                        }
+                    } 
+                }
+            }
+        }
+
+        for(let i=0; i<MAX_PARTICLES; i++) { let p = particles[i]; if(p.active) { p.x += p.vx; p.y += p.vy; p.life -= p.maxLife * 0.05; if(p.life <= 0) p.active = false; } }
+        for(let i=0; i<MAX_ARCS; i++) { if(arcs[i].active) { arcs[i].life -= 0.12; if(arcs[i].life <= 0) arcs[i].active = false; } }
+        for(let i=0; i<MAX_DROPS; i++) {
+            let d = drops[i];
+            if(d.active) {
+                d.y += 3.2; 
+                if (d.y + d.size >= paddle.y && d.y <= paddle.y + paddle.height && d.x + d.size >= paddle.x && d.x <= paddle.x + paddle.width) {
+                    d.active = false;
+                    if (d.type === 'BYTE') { 
+                        // LINUS FIX: Higher byte scaling
+                        runBytes += 5 + Math.floor(playerStats.level/2); updateHUD(); spawnText(d.x, d.y, '+$', '#d8b4fe'); 
+                    }
+                    else if (d.type === 'CACHE') { changeState('UPGRADE'); return; } 
+                    else if (d.type === 'MULTI') {
+                        const bSpd = 8.5 * playerStats.baseSpeedMult;
+                        spawnBall(paddle.x + paddle.width/2, paddle.y - 10, -bSpd*0.5, -bSpd*0.8); spawnBall(paddle.x + paddle.width/2, paddle.y - 10, bSpd*0.5, -bSpd*0.8);
+                        spawnText(d.x, d.y, 'DUAL', '#10b981');
+                    } 
+                    else if (d.type === 'WIDE') { paddle.width = Math.min(220, paddle.width + 25); spawnText(d.x, d.y, 'EXT', '#3b82f6'); } 
+                    else if (d.type === 'SHRINK') { paddle.width = Math.max(35, paddle.width - 20); spawnText(d.x, d.y, 'ERR', '#ef4444'); }
+                } else if (d.y > GAME_HEIGHT) { d.active = false; }
+            }
+        }
+        if (pendingLaunch) return;
+        
+        buildSpatialGrid(); 
+
+        const scaledLevel = playerStats.level / 10;
+        const descentSpeed = (0.08 + (scaledLevel * 0.015) + (scaledLevel * scaledLevel * 0.0012)) * timeScale;
+        
+        for (let i = 0; i < MAX_GATES; i++) if (gates[i].active) { gates[i].y += descentSpeed; if (gates[i].y > GAME_HEIGHT) gates[i].active = false; }
+        let memoryOverflow = false;
+        for (let i = 0; i < MAX_BRICKS; i++) {
+            if (DOD.brState[i] & FLAG_ACTIVE) {
+                DOD.brY[i] += descentSpeed; if (DOD.brY[i] + DOD.brH[i] >= paddle.y - 12) memoryOverflow = true;
+            }
+        }
+
+        if (memoryOverflow) { evaluateDeadlockAndMonetize(); return; }
+
+        distanceMoved += descentSpeed;
+        if (distanceMoved >= 19) { distanceMoved -= 19; playerStats.level++; spawnSingleRow(70 - 19 + distanceMoved, playerStats.level); updateHUD(); }
+
+        const dt = (1.0 / PHYSICS_STEPS) * timeScale;
+        for (let step = 0; step < PHYSICS_STEPS; step++) {
+            for (let i = 0; i < MAX_BALLS; i++) {
+                if (!(DOD.bState[i] & FLAG_ACTIVE)) continue;
+                
+                if (step === 0) {
+                    for(let j=8; j>=2; j-=2) { DOD.bTrail[i*10+j] = DOD.bTrail[i*10+j-2]; DOD.bTrail[i*10+j+1] = DOD.bTrail[i*10+j-1]; }
+                    DOD.bTrail[i*10] = DOD.bX[i]; DOD.bTrail[i*10+1] = DOD.bY[i];
+                }
+
+                if(DOD.bCd[i] > 0) DOD.bCd[i]--;
+                if(DOD.bParry[i] > 0) DOD.bParry[i]--;
+
+                const minVy = 1.6 * DOD.bSpdM[i];
+                if (Math.abs(DOD.bDY[i]) < minVy) DOD.bDY[i] = (DOD.bDY[i] >= 0) ? minVy : -minVy;
+
+                DOD.bX[i] += DOD.bDX[i] * dt;
+                if (DOD.bX[i] - DOD.bRad[i] < 0) { DOD.bX[i] = DOD.bRad[i]; DOD.bDX[i] = Math.abs(DOD.bDX[i]); } 
+                else if (DOD.bX[i] + DOD.bRad[i] > GAME_WIDTH) { DOD.bX[i] = GAME_WIDTH - DOD.bRad[i]; DOD.bDX[i] = -Math.abs(DOD.bDX[i]); }
+                handleGridCollisions(i, 'x');
+                
+                DOD.bY[i] += DOD.bDY[i] * dt;
+                if (DOD.bY[i] - DOD.bRad[i] < 0) { DOD.bY[i] = DOD.bRad[i]; DOD.bDY[i] = Math.abs(DOD.bDY[i]); }
+                if (DOD.bY[i] + DOD.bRad[i] > GAME_HEIGHT) { DOD.bState[i] &= ~FLAG_ACTIVE; activeBallCount--; updateHUD(); continue; }
+                handleGridCollisions(i, 'y');
+
+                if (DOD.bDY[i] > 0 && DOD.bY[i] + DOD.bRad[i] >= paddle.y && DOD.bY[i] - DOD.bRad[i] <= paddle.y + paddle.height &&
+                    DOD.bX[i] + DOD.bRad[i] >= paddle.x && DOD.bX[i] - DOD.bRad[i] <= paddle.x + paddle.width) {
+                    
+                    const isBelow = DOD.bY[i] - DOD.bRad[i] > paddle.y;
+                    const distToEdge = Math.min(Math.abs(DOD.bX[i] - paddle.x), Math.abs(DOD.bX[i] - (paddle.x + paddle.width)));
+                    if (isBelow && distToEdge < 12 && !(DOD.bState[i] & FLAG_NEARMISS)) {
+                        DOD.bState[i] |= FLAG_NEARMISS; triggerTimeDilation(0.2, 45); spawnText(DOD.bX[i], DOD.bY[i], "ALMOST!", "#ef4444");
+                        persistentData.hiddenPityCounter += 15;
+                    }
+
+                    const hitDepth = (DOD.bY[i] + DOD.bRad[i]) - paddle.y;
+                    let speed = Math.max(8.5 * playerStats.baseSpeedMult * DOD.bSpdM[i], Math.sqrt(DOD.bDX[i]**2 + DOD.bDY[i]**2));
+                    
+                    if (hitDepth > paddle.height - 3) {
+                        triggerScreenShake(4); spawnText(DOD.bX[i], DOD.bY[i] - 12, 'PARRY!', '#fef08a');
+                        DOD.bParry[i] = 120; spawnExplosion(DOD.bX[i], DOD.bY[i], '#fef08a', 12); speed *= 1.4;
+                    }
+                    
+                    const hitPoint = (DOD.bX[i] - (paddle.x + paddle.width / 2)) / (paddle.width / 2);
+                    DOD.bDX[i] = hitPoint * speed * 0.85; 
+                    DOD.bDY[i] = -Math.sqrt(Math.max(1, speed*speed - DOD.bDX[i]*DOD.bDX[i]));
+                } else {
+                    DOD.bState[i] &= ~FLAG_NEARMISS; 
+                }
+
+                if (DOD.bCd[i] <= 0) {
+                    for (let g = 0; g < MAX_GATES; g++) {
+                        if (gates[g].active && DOD.bX[i] + DOD.bRad[i] > gates[g].x && DOD.bX[i] - DOD.bRad[i] < gates[g].x + gates[g].w &&
+                            DOD.bY[i] + DOD.bRad[i] > gates[g].y && DOD.bY[i] - DOD.bRad[i] < gates[g].y + gates[g].h) {
+                            DOD.bCd[i] = 30; applyGateEffect(gates[g], i); break;
+                        }
+                    }
+                }
+            }
+        }
+        if (activeBrickCount <= 0 && !pendingLaunch) { for (let r = 0; r < 8; r++) { playerStats.level++; spawnSingleRow(70 + r * 19, playerStats.level); } updateHUD(); }
+        if (activeBallCount <= 0 && !pendingLaunch) { playerStats.hp--; updateHUD(); if (playerStats.hp <= 0) evaluateDeadlockAndMonetize(); else resetToPaddle(); }
+    }
+
+    function handleGridCollisions(ballIdx, axis) {
+        const bx = DOD.bX[ballIdx], by = DOD.bY[ballIdx], brad = DOD.bRad[ballIdx];
+        const sc = Math.max(0, Math.min(COLS-1, Math.floor((bx - brad) / CELL_SIZE)));
+        const ec = Math.max(0, Math.min(COLS-1, Math.floor((bx + brad) / CELL_SIZE)));
+        const sr = Math.max(0, Math.min(ROWS-1, Math.floor((by - brad) / CELL_SIZE)));
+        const er = Math.max(0, Math.min(ROWS-1, Math.floor((by + brad) / CELL_SIZE)));
+
+        let hit = false;
+        for (let r = sr; r <= er && !hit; r++) {
+            for (let c = sc; c <= ec && !hit; c++) {
+                const cellIdx = r * COLS + c; const count = gridCounts[cellIdx];
+                for(let k = 0; k < count; k++) {
+                    const brIdx = grid[cellIdx * MAX_CELL_CAP + k];
+                    if (!(DOD.brState[brIdx] & FLAG_ACTIVE)) continue;
+                    const cX = Math.max(DOD.brX[brIdx], Math.min(bx, DOD.brX[brIdx] + DOD.brW[brIdx])); 
+                    const cY = Math.max(DOD.brY[brIdx], Math.min(by, DOD.brY[brIdx] + DOD.brH[brIdx]));
+                    if ((bx - cX)**2 + (by - cY)**2 < brad**2) {
+                        resolveSuperAdditiveCollision(ballIdx, brIdx);
+                        const p = (DOD.bParry[ballIdx] > 0 || DOD.bPower[ballIdx] === POW_PRC || Math.random() < persistentData.chancePierce);
+                        if (!p) { if (axis === 'x') DOD.bDX[ballIdx] *= -1; else DOD.bDY[ballIdx] *= -1; }
+                        hit = true; break; 
+                    }
+                }
+            }
+        }
+    }
+
+    function draw() {
+        ctx.save(); if (screenShake > 0) { ctx.translate((Math.random()-0.5)*screenShake, (Math.random()-0.5)*screenShake); }
+        ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+        if (gameState === 'MENU' || gameState === 'GAMEOVER' || gameState === 'SHOP' || gameState === 'BOOTLOADER' || gameState.startsWith('FAIL_OFFER')) { ctx.restore(); return; }
+        
+        if (globalCombo > 5) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.12, globalCombo * 0.003)})`;
+            ctx.font = 'bold 90px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(globalCombo, GAME_WIDTH/2, GAME_HEIGHT/2);
+        }
+        for (let i = 0; i < MAX_BRICKS; i++) {
+            if (!(DOD.brState[i] & FLAG_ACTIVE)) continue;
+            ctx.fillStyle = DOD.brColor[i]; ctx.fillRect(DOD.brX[i], DOD.brY[i], DOD.brW[i], DOD.brH[i]);
+            if (DOD.brState[i] & FLAG_BOSS) { ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 3; ctx.strokeRect(DOD.brX[i]+1, DOD.brY[i]+1, DOD.brW[i]-2, DOD.brH[i]-2); }
+            else if (DOD.brState[i] & FLAG_HARDENED) { ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2; ctx.strokeRect(DOD.brX[i]+1, DOD.brY[i]+1, DOD.brW[i]-2, DOD.brH[i]-2); }
+            if (DOD.brState[i] & FLAG_BRITTLE) { ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.strokeRect(DOD.brX[i]+1, DOD.brY[i]+1, DOD.brW[i]-2, DOD.brH[i]-2); }
+            if (DOD.brBurn[i] > 0) { ctx.fillStyle = 'rgba(239,68,68,0.4)'; ctx.fillRect(DOD.brX[i], DOD.brY[i], DOD.brW[i], DOD.brH[i]); }
+            if (DOD.brHp[i] >= 1) {
+                ctx.fillStyle = (DOD.brState[i] & FLAG_HARDENED) ? '#f8fafc' : 'rgba(255, 255, 255, 0.8)';
+                ctx.font = 'bold 11px Consolas'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(DOD.brHp[i] > 9999 ? '9k+' : Math.ceil(DOD.brHp[i]), DOD.brX[i] + DOD.brW[i]/2, DOD.brY[i] + DOD.brH[i]/2);
+            }
+        }
+        ctx.lineWidth = 2;
+        for(let i=0; i<MAX_ARCS; i++) {
+            let arc = arcs[i]; if(arc.active) {
+                ctx.globalAlpha = arc.life; ctx.strokeStyle = arc.colorOverride || '#fef08a'; 
+                ctx.beginPath(); ctx.moveTo(arc.x1, arc.y1); ctx.lineTo(arc.x2, arc.y2); ctx.stroke();
+            }
+        }
+        ctx.globalAlpha = 1.0;
+        for(let i=0; i<MAX_PARTICLES; i++) { let p = particles[i]; if(p.active) { ctx.globalAlpha = p.life; ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, 2.5, 2.5); } }
+        ctx.globalAlpha = 1.0;
+        for (let i = 0; i < MAX_GATES; i++) {
+            const g = gates[i]; if (g.active) {
+                ctx.fillStyle = g.color; ctx.fillRect(g.x, g.y, g.w, g.h);
+                ctx.strokeStyle = g.color.replace('0.4)', '0.8)'); ctx.lineWidth = 1; ctx.strokeRect(g.x, g.y, g.w, g.h);
+                ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 13px Consolas'; ctx.textAlign = 'center';
+                ctx.fillText((g.type==='ADD'?'+':g.type==='MUL'?'x':g.type==='SUB'?'-':'/') + g.value, g.x + g.w/2, g.y + g.h/2);
+            }
+        }
+        for(let i=0; i<MAX_DROPS; i++) { let d = drops[i]; if(d.active) { ctx.fillStyle = d.color; ctx.fillRect(d.x, d.y, d.size, d.size); ctx.fillStyle = (d.type === 'BYTE') ? '#fff' : '#000'; ctx.font = 'bold 14px Consolas'; ctx.fillText(d.text, d.x+d.size/2, d.y+d.size/2); } }
+        for(let i=0; i<MAX_TEXTS; i++) { let t = floatingTexts[i]; if(t.active) { ctx.globalAlpha = t.life; ctx.fillStyle = t.color; ctx.font = 'bold 15px Arial'; ctx.fillText(t.text, t.x, t.y); } }
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.4)'; ctx.setLineDash([8, 12]); ctx.beginPath(); ctx.moveTo(0, paddle.y-12); ctx.lineTo(GAME_WIDTH, paddle.y-12); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = paddle.color; ctx.beginPath(); ctx.roundRect(paddle.x, paddle.y, paddle.width, paddle.height, 4); ctx.fill();
+        
+        for (let i = 0; i < MAX_BALLS; i++) { 
+            if (!(DOD.bState[i] & FLAG_ACTIVE)) continue; 
+            ctx.beginPath(); ctx.strokeStyle = DOD.bColor[i]; ctx.globalAlpha = 0.3; ctx.lineWidth = DOD.bRad[i] * 2;
+            ctx.moveTo(DOD.bTrail[i*10], DOD.bTrail[i*10+1]);
+            for(let j=2; j<10; j+=2) ctx.lineTo(DOD.bTrail[i*10+j], DOD.bTrail[i*10+j+1]);
+            ctx.stroke(); ctx.globalAlpha = 1.0;
+            ctx.fillStyle = DOD.bParry[i] > 0 ? '#ffffff' : DOD.bColor[i]; ctx.beginPath(); ctx.arc(DOD.bX[i], DOD.bY[i], DOD.bRad[i], 0, Math.PI * 2); ctx.fill(); 
+        }
+        if (pendingLaunch) {
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.4)'; ctx.beginPath(); ctx.arc(paddle.x + paddle.width/2, paddle.y - 12, 4.5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)'; ctx.font = '14px Consolas'; ctx.fillText("TAP TO BOOT", GAME_WIDTH/2, paddle.y - 40);
+        }
+        ctx.restore(); 
+    }
+
+    let lastFrameTime = performance.now();
+    function gameLoop(now) { 
+        let rawDt = now - lastFrameTime; lastFrameTime = now;
+        if (rawDt > 100) rawDt = 100; 
+        update(); if (isFastForward) update(); draw(); animationId = requestAnimationFrame(gameLoop); 
+    }
+
+    function changeState(newState) {
+        if (gameState === newState) return; gameState = newState;
+        uiMenu.classList.add('hidden'); uiUpgrade.classList.add('hidden'); uiShop.classList.add('hidden'); uiGameOver.classList.add('hidden'); hud.classList.add('hidden'); uiFailOffer.classList.add('hidden'); uiFailOfferIap.classList.add('hidden');
+        if (newState === 'MENU') uiMenu.classList.remove('hidden');
+        else if (newState === 'PLAYING') { hud.classList.remove('hidden'); updateHUD(); }
+        else if (newState === 'BOOTLOADER') { uiUpgrade.classList.remove('hidden'); }
+        else if (newState === 'UPGRADE') { 
+            document.querySelector('#upgrade-title').innerText = 'CACHE INTERCEPT'; 
+            const autoResolved = generateUpgrades(); if (!autoResolved) uiUpgrade.classList.remove('hidden'); 
+        }
+        else if (newState === 'SHOP') { renderShop(); uiShop.classList.remove('hidden'); }
+        else if (newState === 'FAIL_OFFER') { document.getElementById('monetize-spinner').style.display = 'none'; document.getElementById('btn-watch-ad').style.display = 'block'; document.getElementById('btn-decline-ad').style.display = 'block'; uiFailOffer.classList.remove('hidden'); }
+        else if (newState === 'FAIL_OFFER_IAP') { uiFailOfferIap.classList.remove('hidden'); }
+        else if (newState === 'GAMEOVER') { 
+            persistentData.bytes += runBytes; 
+            saveData(); 
+            document.getElementById('gameover-stats').innerHTML = `內存毀損。 <br>深度: ${playerStats.level}<br><span style="color: var(--currency-color);">獲得: +${runBytes} BYTES</span>`; 
+            uiGameOver.classList.remove('hidden'); 
+        }
+    }
+
+    const SHOP_ITEMS = [
+        { id: 'dmg', title: 'CPU 超頻', desc: '基礎傷害 +1', statKey: 'baseDmg', costKey: 'dmg' },
+        { id: 'hp', title: '備用電源', desc: '最大 HP +1', statKey: 'maxHp', costKey: 'hp' },
+        { id: 'width', title: '匯流排擴充', desc: '擋板寬度 +10', statKey: 'paddleWidth', costKey: 'width', increment: 10 },
+        { id: 'small', title: '奈米封裝 (Small)', desc: '可鑽縫小球機率 +5%', statKey: 'chanceSmall', costKey: 'small', increment: 0.05, isPercent: true },
+        { id: 'big', title: '攻城重砲 (Big)', desc: '4倍傷巨球機率 +5%', statKey: 'chanceBig', costKey: 'big', increment: 0.05, isPercent: true },
+        { id: 'fire', title: '附魔: 燃燒', desc: '火焰球機率 +5%', statKey: 'chanceFire', costKey: 'fire', increment: 0.05, isPercent: true },
+        { id: 'ice', title: '附魔: 絕對零度', desc: '冰凍球機率 +5%', statKey: 'chanceIce', costKey: 'ice', increment: 0.05, isPercent: true },
+        { id: 'poison', title: '附魔: 記憶體洩漏', desc: '毒球機率 +5%', statKey: 'chancePoison', costKey: 'poison', increment: 0.05, isPercent: true },
+        { id: 'pierce', title: '附魔: 核心漏洞', desc: '絕對穿透球機率 +5%', statKey: 'chancePierce', costKey: 'pierce', increment: 0.05, isPercent: true },
+        { id: 'explosive', title: '附魔: 內存溢出', desc: '爆破球機率 +5%', statKey: 'chanceExplosive', costKey: 'explosive', increment: 0.05, isPercent: true }
+    ];
+
+    function renderShop() {
+        document.getElementById('shop-stats').innerText = `資源: ${persistentData.bytes} BYTES`;
+        shopCardsContainer.innerHTML = '';
+        SHOP_ITEMS.forEach(item => {
+            const cost = persistentData.costs[item.costKey]; 
+            const currentVal = item.isPercent ? (persistentData[item.statKey] * 100).toFixed(0) + '%' : persistentData[item.statKey]; 
+            const canAfford = persistentData.bytes >= cost;
+            const card = document.createElement('div'); card.className = `card shop-card ${canAfford ? '' : 'disabled'}`;
+            card.innerHTML = `<div class="cost-tag">$ ${cost}</div><h3>${item.title}</h3><p>${item.desc} (當前: ${currentVal})</p>`;
+            card.onclick = () => { 
+                if (persistentData.bytes >= cost) { 
+                    persistentData.bytes -= cost; 
+                    if (item.increment) persistentData[item.statKey] += item.increment; else persistentData[item.statKey]++; 
+                    persistentData.costs[item.costKey] = Math.floor(cost * 1.65); 
+                    saveData(); 
+                    renderShop(); 
+                } 
+            };
+            shopCardsContainer.appendChild(card);
+        });
+    }
+
+    const UPGRADE_POOL = [
+        { id: 'dmg', title: '超頻', desc: 'DMG +1', tier: 'COMMON', apply: () => playerStats.damage++ },
+        { id: 'multiball', title: '執行緒分岔', desc: '每次發射額外產出一顆球', tier: 'RARE', apply: () => playerStats.ballsPerLaunch++ },
+        { id: 'speed', title: '時脈解鎖', desc: '球速 +20%', tier: 'COMMON', apply: () => playerStats.baseSpeedMult *= 1.2 },
+        { id: 'heal', title: '系統修復', desc: '回復 2 HP', tier: 'UNCOMMON', apply: () => { playerStats.hp = Math.min(playerStats.maxHp, playerStats.hp + 2); } }
+    ];
+
+    function generateUpgrades() {
+        cardsContainer.innerHTML = ''; let available = [...UPGRADE_POOL]; available.sort(() => Math.random() - 0.5); const choices = available.slice(0, 3);
+        if (isAutoPick) { let bestChoice = choices.reduce((prev, curr) => (TIER_VAL[prev.tier] > TIER_VAL[curr.tier]) ? prev : curr); bestChoice.apply(); changeState('PLAYING'); return true; }
+        choices.forEach(c => {
+            const card = document.createElement('div'); card.className = 'card'; card.style.borderColor = getTierColor(c.tier);
+            card.innerHTML = `<div class="tier" style="color: ${getTierColor(c.tier)}">${c.tier}</div><h3>${c.title}</h3><p>${c.desc}</p>`;
+            card.onclick = () => { c.apply(); changeState('PLAYING'); }; cardsContainer.appendChild(card);
+        });
+        return false; 
+    }
+
+    function bootSequence() {
+        playerStats.hp = persistentData.maxHp; playerStats.maxHp = persistentData.maxHp; playerStats.damage = persistentData.baseDmg; playerStats.ballsPerLaunch = persistentData.startBalls; paddle.width = persistentData.paddleWidth;
+        playerStats.level = 0; playerStats.baseSpeedMult = 1.0; playerStats.chanceSmall = persistentData.chanceSmall; playerStats.chanceBig = persistentData.chanceBig;
+        playerStats.chanceFire = persistentData.chanceFire; playerStats.chanceIce = persistentData.chanceIce; playerStats.chancePoison = persistentData.chancePoison; playerStats.chancePierce = persistentData.chancePierce; playerStats.chanceExplosive = persistentData.chanceExplosive;
+        cardsContainer.innerHTML = '';
+        if (isAutoPick) { initRun(); changeState('PLAYING'); return; }
+        document.querySelector('#upgrade-title').innerText = 'BOOTLOADER';
+        [{ id:'std', title:'[Boot: 黃金迷因]', desc:'標準配置。無畏腦殘迷因。', tier:'COMMON', apply:()=>{} }, { id:'aggro', title:'[Boot: 暴怒 Doge]', desc:'DMG+1, HP=1', tier:'UNCOMMON', apply:()=>{playerStats.damage++; playerStats.hp=1; playerStats.maxHp=1;} }].forEach(choice => {
+            const card = document.createElement('div'); card.className = 'card'; card.style.borderColor = getTierColor(choice.tier);
+            card.innerHTML = `<div class="tier" style="color: ${getTierColor(choice.tier)}">${choice.tier}</div><h3>${choice.title}</h3><p>${choice.desc}</p>`;
+            card.onclick = () => { choice.apply(); initRun(); changeState('PLAYING'); }; cardsContainer.appendChild(card);
+        });
+        changeState('BOOTLOADER'); 
+    }
+
+    function getTierColor(tier) { switch(tier) { case 'COMMON': return '#94a3b8'; case 'UNCOMMON': return '#10b981'; case 'RARE': return '#3b82f6'; case 'EPIC': return '#a855f7'; default: return '#fff'; } }
+    
+    loadData();
+
+    document.getElementById('btn-start').onclick = bootSequence; document.getElementById('btn-restart').onclick = bootSequence;
+    document.getElementById('btn-to-shop').onclick = () => changeState('SHOP'); document.getElementById('btn-shop-close').onclick = bootSequence;
+    changeState('MENU'); requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
