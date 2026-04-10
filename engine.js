@@ -485,7 +485,7 @@ function update() {
                 if (brickHp[i] <= 0) {
                     brickState[i] &= ~FLAG_ACTIVE; activeBrickCount--; registerCombo();
                     if (brickState[i] & FLAG_BOSS) triggerBossDeath(brickX[i], brickY[i], brickW[i], brickH[i]);
-                    else { spawnExplosion(brickX[i], brickY[i], PALETTE[brickColorIdx[i]], 4); evaluateDopamineDrop(brickX[i], brickY[i], false); }
+                    else { spawnExplosion(brickX[i], brickY[i], brickColor[i], 4); evaluateDopamineDrop(brickX[i], brickY[i], false); }
                 }
             }
         }
